@@ -18,4 +18,7 @@ config ocspeed 'main'
 	option backup_probe '8'
 	option backup_keep '3'
 	option group '宝贝云'
+	option purity_enable '0'
+	option purity_probe '5'
+	option purity_cache_hours '24'
 

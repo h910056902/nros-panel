@@ -1,0 +1,14 @@
+﻿{
+    "mcpServers":  {
+                       "ipure":  {
+                                     "type":  "http",
+                                     "url":  "https://ipure.dev/mcp"
+                                 },
+                       "ocspeed-router":  {
+                                              "command":  "python",
+                                              "args":  [
+                                                           "mcp/ocspeed-router/server.py"
+                                                       ]
+                                          }
+                   }
+}

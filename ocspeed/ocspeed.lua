@@ -23,6 +23,7 @@ function index()
 	entry({"admin", "services", "openclash", "ocspeed", "parts"}, call("action_parts")).leaf = true
 	entry({"admin", "services", "openclash", "ocspeed", "nodetest"}, call("action_nodetest")).leaf = true
 	entry({"admin", "services", "openclash", "ocspeed", "backupnow"}, post("action_backupnow")).leaf = true
+entry({"admin", "services", "openclash", "ocspeed", "purityjson"}, call("action_purityjson")).leaf = true
 end
 
 local SCRIPT = "/usr/libexec/openclash-helper/speedswitch.sh"
@@ -70,7 +71,11 @@ local DEFAULTS = {
 	backup_enable      = "1",
 	backup_interval    = "90",
 	backup_probe       = "8",
-	backup_keep        = "3"
+	backup_keep        = "3",
+purity_enable      = "0",
+purity_probe       = "5",
+purity_cache_hours = "24",
+purity_proxy_port  = ""
 }
 
 local function esc_html(s)
@@ -597,6 +602,13 @@ function action_toggle_fo()
 	luci.sys.call(SCRIPT .. (en == "1" and " fo_on" or " fo_off") .. " >/dev/null 2>&1")
 	luci.http.prepare_content("application/json")
 	luci.http.write('{"ok":true,"failover_enable":' .. (en == "1" and "true" or "false") .. '}')
+end
+
+function action_purityjson()
+local body = luci.sys.exec(SCRIPT .. " purityjson 2>/dev/null")
+if body == nil or body == "" then body = "[]" end
+luci.http.prepare_content("application/json; charset=utf-8")
+luci.http.write(body)
 end
 
 function action_save()

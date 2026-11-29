@@ -1081,6 +1081,13 @@ cron_apply() {
     echo "#ocspeed-backup" >> /etc/crontabs/root
     echo "* * * * * /usr/libexec/openclash-helper/speedswitch.sh backup >>/var/log/ocspeed.log 2>&1" >> /etc/crontabs/root
   fi
+  if [ "$(get purity_enable)" = "1" ]; then
+    sed -i '/ocspeed-purity/d' /etc/crontabs/root 2>/dev/null
+    echo "#ocspeed-purity" >> /etc/crontabs/root
+    echo "0 6 * * * /usr/libexec/openclash-helper/speedswitch.sh purity >>/var/log/ocspeed.log 2>&1" >> /etc/crontabs/root
+  else
+    sed -i '/ocspeed-purity/d' /etc/crontabs/root 2>/dev/null
+  fi
   /etc/init.d/cron restart >/dev/null 2>&1
 }
 
@@ -1103,6 +1110,7 @@ web_status() {
   echo -n '"backup":'
   cat $DATA/backup.json 2>/dev/null || echo 'null'
   echo ','
+  echo -n '"purity_enable":'; [ "$(get purity_enable)" = "1" ] && echo 'true,' || echo 'false,'
   echo -n '"interval":"'; echo -n "$(get interval)"; echo '",'
   echo -n '"threshold":"'; echo -n "$(get threshold)"; echo '",'
   echo -n '"group":"'; echo -n "$(json_esc "$(get group)")"; echo '",'
@@ -1158,6 +1166,81 @@ switchnode() {
   curl -s -m 8 -X PUT -H "Authorization: Bearer $SECRET" -H 'Content-Type: application/json' -d "{\"name\":\"$(json_esc "$name")\"}" "$API/proxies/$group"
 }
 
+# ---------------------------------------------------------------------------
+# 节点纯净度采集 (v4.0, 默认关): 把候选节点逐个切到探针组, 经该节点请求 IPure,
+# 把评分/场景合适度写到 $DATA/node-profile.jsonl。失败/限流只写 unknown,
+# 不阻塞测速与故障转移。所有开关默认 0, 灰度启用。
+# ---------------------------------------------------------------------------
+purity_probe() {
+  local grp=$(get group); [ -z "$grp" ] && grp='宝贝云'
+  local maxn=$(get purity_probe); [ -z "$maxn" ] && maxn=5
+  local cacheh=$(get purity_cache_hours); [ -z "$cacheh" ] && cacheh=24
+  local port=$(get purity_proxy_port)
+  [ -z "$port" ] && port=$(uci -q get openclash.config.mixed_port 2>/dev/null)
+  [ -z "$port" ] && port=$(uci -q get openclash.config.http_port 2>/dev/null)
+  [ -z "$port" ] && port=7890
+  local orig=$(api_get "/proxies/$(urlenc "$grp")" 2>/dev/null | grep -o '"now":"[^"]*"' | head -1 | cut -d'"' -f4)
+  local prof=$DATA/node-profile.jsonl
+  local list=$DIR/purity.list
+  : > $list
+
+  # 候选优先级: backup.json 短名单 -> nodes.json 全部(按上次延迟升序)
+  if [ -f $DATA/backup.json ]; then
+    grep -o '"n":"[^"]*"' $DATA/backup.json | cut -d'"' -f4 | head -$maxn > $list
+  fi
+  if [ ! -s $list ] && [ -f $DATA/status.json ]; then
+    grep -o '"n":"[^"]*"' $DATA/status.json | cut -d'"' -f4 | head -$maxn > $list
+  fi
+  if [ ! -s $list ]; then
+    log purity "没有候选节点, 跳过纯净度采集"
+    return 0
+  fi
+
+  # 24h 缓存: 同节点当天已采过就跳过
+  local now=$(date +%s) cutoff=$(( $(date +%s) - cacheh*3600 ))
+  while read -r nm; do
+    [ -z "$nm" ] && continue
+    [ "$nm" = "$orig" ] && continue
+    local recent=$(grep -F "\"node\":\"$nm\"" $prof 2>/dev/null | tail -1 | grep -o '"ts":[0-9]*' | cut -d: -f2)
+    if [ -n "$recent" ] && [ "$recent" -gt "$cutoff" ] 2>/dev/null; then
+      continue
+    fi
+    # 切节点
+    curl -s -m 8 -X PUT -H "Authorization: Bearer $SECRET" -H 'Content-Type: application/json' \
+      -d "{\"name\":\"$(json_esc "$nm")\"}" "$API/proxies/$(urlenc "$grp")" >/dev/null 2>&1
+    sleep 1
+    # 经该节点请求 IPure (走 mihomo 的 http 代理端口)
+    local raw=$(curl -s -m 15 --proxy "http://127.0.0.1:$port" \
+      -H "User-Agent: ocspeed-purity/1.0" "https://ipure.dev/api/lookup" 2>/dev/null)
+    local ip=$(printf '%s' "$raw" | grep -o '"ip":"[^"]*"' | head -1 | cut -d'"' -f4)
+    local purity=$(printf '%s' "$raw" | grep -o '"purity":[0-9]*' | head -1 | cut -d: -f2)
+    local usage=$(printf '%s' "$raw" | grep -o '"usageType":"[^"]*"' | head -1 | cut -d'"' -f4)
+    local native=$(printf '%s' "$raw" | grep -o '"nativeType":"[^"]*"' | head -1 | cut -d'"' -f4)
+    local scen=$(printf '%s' "$raw" | grep -o '"id":"ai"[^}]*"score":[0-9]*' | grep -o '"score":[0-9]*' | cut -d: -f2)
+    [ -z "$purity" ] && purity='null'
+    [ -z "$scen" ] && scen='null'
+    [ -z "$ip" ] && ip=''
+    printf '{"ts":%s,"node":"%s","ip":"%s","purity":%s,"usage":"%s","native":"%s","ai_score":%s}\n' \
+      "$now" "$(json_esc "$nm")" "$(json_esc "$ip")" "$purity" \
+      "$(json_esc "$usage")" "$(json_esc "$native")" "$scen" >> $prof 2>/dev/null
+    log purity "采集 $nm -> ${ip:-未知} 纯净度 ${purity}"
+    sleep 1
+  done < $list
+  # 恢复原节点
+  if [ -n "$orig" ]; then
+    curl -s -m 8 -X PUT -H "Authorization: Bearer $SECRET" -H 'Content-Type: application/json' \
+      -d "{\"name\":\"$(json_esc "$orig")\"}" "$API/proxies/$(urlenc "$grp")" >/dev/null 2>&1
+    log purity "已恢复原节点 $orig"
+  fi
+}
+
+purity_json() {
+  echo '['
+  if [ -f $DATA/node-profile.jsonl ]; then
+    tail -30 $DATA/node-profile.jsonl | sed 's/^/  /' | sed 's/$/,/' | sed '$ s/,$//'
+  fi
+  echo ']'
+}
 case "$1" in
   run)     speedtest_full 1 ;;
   testnode) testnode "$2" ;;
@@ -1168,6 +1251,8 @@ case "$1" in
   disable) uci -q set ocspeed.main.enabled='0'; uci commit ocspeed; cron_apply; log cron "已停用自动测速"; echo '{"ok":true}' ;;
   fo_on)   uci -q set ocspeed.main.failover_enable='1'; uci -q set ocspeed.main.backup_enable='1'; uci commit ocspeed; cron_apply; log cron "已启用故障转移"; echo '{"ok":true,"failover_enable":true}' ;;
   fo_off)  uci -q set ocspeed.main.failover_enable='0'; uci -q set ocspeed.main.backup_enable='0'; uci commit ocspeed; cron_apply; log cron "已停用故障转移"; echo '{"ok":true,"failover_enable":false}' ;;
+  purity)  [ "$(get purity_enable)" = "1" ] && purity_probe || echo '{"skipped":"purity_enable=0"}' ;;
+  purityjson) purity_json ;;
   status)  web_status ;;
   failover) failover_check ;;
   backup)  backup_select ;;
