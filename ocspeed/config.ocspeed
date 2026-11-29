@@ -21,4 +21,7 @@ config ocspeed 'main'
 	option purity_enable '0'
 	option purity_probe '5'
 	option purity_cache_hours '24'
+	option purity_gate_enable '0'
+	option purity_min_score '50'
+	option purity_forbid_hosting_ai '0'
 

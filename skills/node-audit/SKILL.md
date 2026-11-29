@@ -80,3 +80,22 @@ license: MIT
 - 不要用 `refresh=1`（一定要求验证）。
 
 完整接口文档：https://ipure.dev/docs/api · OpenAPI：https://ipure.dev/openapi.json
+## 深度检测（可选，Step 6）
+
+IPure 只回答 IP 层风险。若需要**退出真实性 / DNS 泄露 / AI 服务实测可达 / 订阅全节点排名**，
+用 egress-check（Python 标准库，PC 侧按需下载，不进路由器）：
+
+```sh
+python scripts/fetch_egress_check.py            # 下载到 ~/.cache/ocspeed-node-audit/tools/
+EC=$(python scripts/fetch_egress_check.py --path)
+python "$EC" --subscription <clash.yaml> --verdicts --json \
+  --history <history.jsonl> --compare <history.jsonl>
+```
+
+它输出：exit IP/Geo/ASN、匿名等级（elite/anonymous/transparent）、DNS 远程/本地解析、
+6 大服务 verdict（Gemini/Claude/ChatGPT/YouTube/GitHub/Google）、全节点评分排名、
+history 变化对比。凭证不会打印（只显示 scheme://host:port）。
+
+何时用：a) 用户要「实测能不能登 Claude/ChatGPT」而非只看 IP 画像；
+b) 怀疑 DNS/WebRTC 泄露；c) 要在整个订阅里挑最合适的节点。
+更重的 17 项 AI/流媒体解锁检测用 `xiecang/node-quality`（Go），独立运行，不集成进 ocspeed。

@@ -192,6 +192,38 @@ worth_switching() { # curd bestd -> 0=值得切, 1=不值
   return 0
 }
 
+# ---------- v4.0 纯净度闸门 (默认关) ----------
+# 切节点前查 node-profile.jsonl 里该节点最近一次的纯净度/场景分。
+# 判据 (任一不满足即拒绝, 记日志):
+#   purity >= purity_min_score                 (默认 50)
+#   AI 场景: 若 purity_forbid_hosting_ai=1, usage=hosting 时拒绝
+# 没有画像(未采集/过期)时: 默认放行 (fail-open) —— 采集功能默认关,
+# 不能因为没有画像就把所有切换都挡掉。
+purity_gate() { # node -> 0=允许切换, 1=拒绝
+  [ "$(get purity_gate_enable)" = "1" ] || return 0
+  local nm="$1" prof=$DATA/node-profile.jsonl
+  [ -f "$prof" ] || return 0
+  local line=$(grep -F "\"node\":\"$(json_esc "$nm")\"" "$prof" 2>/dev/null | tail -1)
+  [ -z "$line" ] && return 0   # 无画像: 放行
+  # 24h 之外的画像视为过期
+  local ts=$(printf '%s' "$line" | grep -o '"ts":[0-9]*' | cut -d: -f2)
+  local cutoff=$(( $(date +%s) - 86400 ))
+  [ -n "$ts" ] && [ "$ts" -lt "$cutoff" ] 2>/dev/null && return 0
+  local p=$(printf '%s' "$line" | grep -o '"purity":[0-9]*' | cut -d: -f2)
+  local min=$(get purity_min_score); [ -z "$min" ] && min=50
+  if [ -n "$p" ] && [ "$p" -lt "$min" ] 2>/dev/null; then
+    log run "纯净度闸门: $nm 纯净度 $p < $min, 拒绝切换"
+    return 1
+  fi
+  if [ "$(get purity_forbid_hosting_ai)" = "1" ]; then
+    local usage=$(printf '%s' "$line" | grep -o '"usage":"[^"]*"' | cut -d'"' -f4)
+    if [ "$usage" = "hosting" ]; then
+      log run "纯净度闸门: $nm 是机房 IP, AI 场景下拒绝切换"
+      return 1
+    fi
+  fi
+  return 0
+}
 # ---------- P0-2 本地链路对照探针 ----------
 # 作用: 把「代理侧故障」和「本机 / 光猫 / 上游链路故障」区分开。
 # 只有本机出口正常时换节点才可能有用; 出口本身断了, 切一百次也是白切 ——
@@ -713,6 +745,7 @@ speedtest_full() {
       # 切换限速: 两次真实切换之间至少间隔 switch_min_interval 分钟(0=不限)。
       # 只压住「优化类切换」, 故障转移走另一条路径并不受它约束。
       if [ $dosw -eq 1 ] && ! switch_allowed; then dosw=0; fi
+      if [ $dosw -eq 1 ] && ! purity_gate "$best"; then dosw=0; fi
       if [ $dosw -eq 1 ]; then
         curl -s -m 8 -X PUT -H "Authorization: Bearer $SECRET" -H 'Content-Type: application/json' -d "{\"name\":\"$(json_esc "$best")\"}" "$API/proxies/$group" >/dev/null 2>&1
         switched=1
@@ -1025,6 +1058,7 @@ failover_check() { # 断线自动故障转移
       log failover "候选已验证: $nm 复测 ${vd}ms"
       dd=$vd
     fi
+    if ! purity_gate "$nm"; then log failover "纯净度闸门拒绝候选 $nm"; continue; fi
     best="$nm"; bestd=$dd; done_sw=1
     break
   done < $DIR/fo_probe.txt
@@ -1111,6 +1145,8 @@ web_status() {
   cat $DATA/backup.json 2>/dev/null || echo 'null'
   echo ','
   echo -n '"purity_enable":'; [ "$(get purity_enable)" = "1" ] && echo 'true,' || echo 'false,'
+  echo -n '"purity_gate_enable":'; [ "$(get purity_gate_enable)" = "1" ] && echo 'true,' || echo 'false,'
+  echo -n '"purity_min_score":"'; echo -n "$(get purity_min_score)"; echo '",'
   echo -n '"interval":"'; echo -n "$(get interval)"; echo '",'
   echo -n '"threshold":"'; echo -n "$(get threshold)"; echo '",'
   echo -n '"group":"'; echo -n "$(json_esc "$(get group)")"; echo '",'

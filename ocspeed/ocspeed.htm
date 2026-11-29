@@ -1880,6 +1880,14 @@
 .ocspeed-body #logbox{background:var(--bg-inset);border-radius:12px}
 .ocspeed-body button:focus-visible,.ocspeed-body a:focus-visible,.ocspeed-body summary:focus-visible,.ocspeed-body input:focus-visible{outline:2px solid var(--brand-primary);outline-offset:2px}
 @media (prefers-reduced-motion: reduce){.ocspeed-body *,.ocspeed-body *::before,.ocspeed-body *::after{animation-duration:.001ms !important;transition-duration:.001ms !important}}
+/* 节点体检面板 (v4.0) */
+.ocspeed-body .purity-wrap{padding:4px 0}
+.ocspeed-body .purity-badge{display:inline-block;padding:1px 7px;border-radius:999px;font-size:11px;font-weight:600}
+.ocspeed-body .purity-badge.good{background:var(--status-ok-bg);color:var(--status-ok);border:1px solid var(--status-ok-border)}
+.ocspeed-body .purity-badge.warn{background:var(--status-warn-bg);color:var(--status-warn);border:1px solid var(--status-warn-border)}
+.ocspeed-body .purity-badge.bad{background:var(--status-bad-bg);color:var(--status-bad);border:1px solid var(--status-bad-border)}
+.ocspeed-body .purity-note{color:var(--text-muted);font-size:12px;margin-top:8px;line-height:1.5}
+.ocspeed-body .purity-note a{color:var(--brand-primary)}
 </style>
 
 <div id="err" style="display:none;background:var(--status-bad-bg);border:1px solid var(--status-bad-border);color:var(--status-bad);padding:10px 14px;border-radius:var(--radius-sm);margin-bottom:14px;font-size:13px"></div>
@@ -2030,6 +2038,14 @@
   <div class="tw" id="hist"><div class="empty"><div>加载中…</div></div></div>
 </section>
 
+<section class="panel" id="purityPanel">
+  <div class="ph"><b>节点体检（纯净度 / 场景合适度）</b>
+    <span class="muted" id="purityMeta">来自 IPure · 仅公开数据源可见的 IP 层信号</span>
+    <button id="btnPurity">刷新</button>
+  </div>
+  <div class="purity-wrap tw" id="purityBox"><div class="empty"><div>加载中…</div></div></div>
+  <div class="purity-note">纯净度≠账号安全。本报告看不到平台内部风控、账号历史、设备指纹、IP 是否独享。分数越低风险信号越多；机房 IP 对 AI/注册不友好，但对发邮件/下载未必有问题。</div>
+</section>
 <details class="cfg" id="cfgBox">
   <summary>设置<span class="muted" style="margin-left:auto;font-weight:400">17 项 · 故障转移已<%=fo_checked:find("checked") and "启用" or "停用"%> · 备用节点<%=bk_checked:find("checked") and "已启用" or "已停用"%></span></summary>
   <div class="form">
@@ -2726,7 +2742,26 @@ $id('foToggle').onchange=function(){
     showBanner(en?'ok':'info', en?'已启用故障转移':'已停用故障转移',
       en ? '每分钟检查，坏节点自动切换（含备用预选）' : '手动切换节点不受影响');
   }, function(){ showBanner('err','切换失败：请求未送达'); });
-};var logText='', logFilter='all';
+};/* ---------- 节点体检面板 ---------- */
+function loadPurity(){
+  var box=$id('purityBox'); if(!box) return;
+  api(BASE+'/purityjson', null, function(t){
+    var rows=[]; try{ rows=JSON.parse(t)||[]; }catch(e){ rows=[]; }
+    if(!rows.length){ box.innerHTML='<div class="empty"><div>暂无体检数据 —— 启用 purity_enable 后每日采集，或在 Claude 里用 /node-audit</div></div>'; return; }
+    var h='<table><thead><tr><th>节点</th><th>出口 IP</th><th>纯净度</th><th>类型</th><th>AI 场景</th><th>采集时间</th></tr></thead><tbody>';
+    rows.forEach(function(r){
+      var p=r.purity, cls=(p>=85?'good':(p>=70?'warn':'bad'));
+      var ptxt=(p==null?'未知':p+'/100');
+      var ai=(r.ai_score==null?'—':r.ai_score+'/100');
+      var d=r.ts?new Date(r.ts*1000).toLocaleString():'—';
+      h+='<tr><td>'+esc(r.node)+'</td><td>'+esc(r.ip||'—')+'</td><td><span class="purity-badge '+cls+'">'+ptxt+'</span></td><td>'+esc(r.usage||'—')+(r.native?' / '+esc(r.native):'')+'</td><td>'+ai+'</td><td>'+esc(d)+'</td></tr>';
+    });
+    box.innerHTML=h+'</tbody></table>';
+  }, function(){ box.innerHTML='<div class="empty"><div>体检数据加载失败</div></div>'; });
+}
+$id('btnPurity').onclick=loadPurity;
+loadPurity();
+var logText='', logFilter='all';
 function logType(line){
   if(line.indexOf('已故障转移')>=0) return 'sw';
   if(line.indexOf('[failover]')>=0 && line.indexOf('异常')>=0) return 'fail';

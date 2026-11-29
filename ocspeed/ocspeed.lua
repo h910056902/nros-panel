@@ -75,7 +75,10 @@ local DEFAULTS = {
 purity_enable      = "0",
 purity_probe       = "5",
 purity_cache_hours = "24",
-purity_proxy_port  = ""
+purity_proxy_port  = "",
+purity_gate_enable = "0",
+purity_min_score   = "50",
+purity_forbid_hosting_ai = "0"
 }
 
 local function esc_html(s)
