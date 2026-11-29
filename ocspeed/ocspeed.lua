@@ -13,6 +13,7 @@ function index()
 	entry({"admin", "services", "openclash", "ocspeed", "run"}, post("action_run")).leaf = true
 	entry({"admin", "services", "openclash", "ocspeed", "save"}, post("action_save")).leaf = true
 	entry({"admin", "services", "openclash", "ocspeed", "toggle"}, post("action_toggle")).leaf = true
+	entry({"admin", "services", "openclash", "ocspeed", "toggle_fo"}, post("action_toggle_fo")).leaf = true
 	entry({"admin", "services", "openclash", "ocspeed", "log"}, call("action_log")).leaf = true
 	entry({"admin", "services", "openclash", "ocspeed", "nodes"}, call("action_nodes")).leaf = true
 	entry({"admin", "services", "openclash", "ocspeed", "nodes_txt"}, call("action_nodes_txt")).leaf = true
@@ -587,6 +588,15 @@ function action_toggle()
 	end
 	luci.http.prepare_content("application/json")
 	luci.http.write('{"ok":true}')
+end
+
+-- 故障转移快捷开关（含备用预选）：直接转发脚本 fo_on/fo_off 子命令
+-- （uci 两键 + cron_apply 重建 + 正确的日志文案），与 action_toggle 同构，逻辑单一来源。
+function action_toggle_fo()
+	local en = luci.http.formvalue("failover_enable")
+	luci.sys.call(SCRIPT .. (en == "1" and " fo_on" or " fo_off") .. " >/dev/null 2>&1")
+	luci.http.prepare_content("application/json")
+	luci.http.write('{"ok":true,"failover_enable":' .. (en == "1" and "true" or "false") .. '}')
 end
 
 function action_save()

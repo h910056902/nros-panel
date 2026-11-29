@@ -1901,6 +1901,12 @@
     <span class="toggle-track"></span>
     <span>自动测速</span>
   </label>
+
+  <label class="sw">
+    <input type="checkbox" id="foToggle"<%=fo_checked%>>
+    <span class="toggle-track"></span>
+    <span>故障转移</span>
+  </label>
   
   <span class="muted" id="intvLabel"><%=intv%></span>
   <span class="muted" id="foInfo" style="color:var(--status-warn)"><%=fo_info%></span>
@@ -2626,6 +2632,7 @@ function syncHeaderFromForm(){
     lab.textContent = at.checked ? ('每 ' + (iv.value || '30') + ' 分钟自动测速') : '自动测速已停用';
   }
   var fo=$id('f_failover_enable'), foi=$id('foInfo');
+  var fot=$id('foToggle'); if(fot) fot.checked = fo.checked;   // 顶部开关与设置表单双向同步
   if(fo && foi){
     foi.textContent = fo.checked
       ? ('故障转移: 启用 · 阈值 ' + ($id('f_fo_threshold').value || '3000')
@@ -2708,7 +2715,18 @@ $id('autoToggle').onchange=function(){
       en ? ('每 ' + ($id('f_interval').value||'30') + ' 分钟一轮') : '仍可手动测速');
   }, function(){ showBanner('err','切换失败：请求未送达'); });
 };
-var logText='', logFilter='all';
+$id('foToggle').onchange=function(){
+  var en=this.checked?1:0;
+  api(BASE+'/toggle_fo','failover_enable='+en, function(t){
+    var d=null; try{ d=JSON.parse(t); }catch(e){}
+    if(!d || d.ok!==true){ showBanner('err','切换故障转移失败'); return; }
+    $id('f_failover_enable').checked=!!en;   // 同步设置页复选框（syncHeaderFromForm 的数据源）
+    $id('f_backup_enable').checked=!!en;
+    syncHeaderFromForm();
+    showBanner(en?'ok':'info', en?'已启用故障转移':'已停用故障转移',
+      en ? '每分钟检查，坏节点自动切换（含备用预选）' : '手动切换节点不受影响');
+  }, function(){ showBanner('err','切换失败：请求未送达'); });
+};var logText='', logFilter='all';
 function logType(line){
   if(line.indexOf('已故障转移')>=0) return 'sw';
   if(line.indexOf('[failover]')>=0 && line.indexOf('异常')>=0) return 'fail';
