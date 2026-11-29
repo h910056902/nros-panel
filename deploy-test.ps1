@@ -13,7 +13,8 @@ param(
   [string]$User = 'root',
   [string]$Port = '22',
   [switch]$NoUCI,
-  [switch]$Enable
+  [switch]$Enable,
+  [string]$HostKey = 'SHA256:yKhW1Q5wJjVZzBGJ8w2AmAJ1whrQ3i5q89FlkZKBPOw'
 )
 
 $ErrorActionPreference = 'Stop'
@@ -31,8 +32,8 @@ if (-not $pscp) { $pscp = 'C:\Program Files\PuTTY\pscp.exe' }
 if (-not (Test-Path $plink) -or -not (Test-Path $pscp)) { throw "找不到 plink/pscp" }
 
 $repo = Split-Path -Parent $MyInvocation.MyCommand.Path
-$sshArgs = @('-ssh','-pw',$PW,'-P',$Port,'-batch')
-$scpArgs = @('-scp','-pw',$PW,'-P',$Port,'-batch')
+$sshArgs = @('-ssh','-pw',$PW,'-P',$Port,'-hostkey',$HostKey,'-batch')
+$scpArgs = @('-scp','-pw',$PW,'-P',$Port,'-hostkey',$HostKey,'-batch')
 
 function Invoke-Router([string]$cmd) {
   Write-Host ("`n>>> " + $cmd) -ForegroundColor Cyan

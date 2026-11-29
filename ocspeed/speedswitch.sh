@@ -1212,8 +1212,8 @@ purity_probe() {
   local maxn=$(get purity_probe); [ -z "$maxn" ] && maxn=5
   local cacheh=$(get purity_cache_hours); [ -z "$cacheh" ] && cacheh=24
   local port=$(get purity_proxy_port)
-  [ -z "$port" ] && port=$(uci -q get openclash.config.mixed_port 2>/dev/null)
   [ -z "$port" ] && port=$(uci -q get openclash.config.http_port 2>/dev/null)
+  [ -z "$port" ] && port=$(uci -q get openclash.config.mixed_port 2>/dev/null)
   [ -z "$port" ] && port=7890
   local orig=$(api_get "/proxies/$(urlenc "$grp")" 2>/dev/null | grep -o '"now":"[^"]*"' | head -1 | cut -d'"' -f4)
   local prof=$DATA/node-profile.jsonl
