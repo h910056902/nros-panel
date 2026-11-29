@@ -50,6 +50,21 @@ function Send-File([string]$local, [string]$remote) {
 # 1. 备份
 Invoke-Router 'mkdir -p /etc/openclash-helper/backup-purity; cp -f /usr/libexec/openclash-helper/speedswitch.sh /etc/openclash-helper/backup-purity/speedswitch.sh.bak 2>/dev/null; cp -f /usr/lib/lua/luci/view/ocspeed.htm /etc/openclash-helper/backup-purity/ocspeed.htm.bak 2>/dev/null; cp -f /usr/lib/lua/luci/controller/ocspeed.lua /etc/openclash-helper/backup-purity/ocspeed.lua.bak 2>/dev/null; echo backup-ok'
 
+# 1.5 规范化换行符（LuCI tparser.so 不接受 CRLF 的 \r，会报"未完成的字符串"）
+$normalize = @('ocspeed\speedswitch.sh','ocspeed\ocspeed.lua','ocspeed\ocspeed.htm')
+foreach ($rel in $normalize) {
+  $p = Join-Path $repo $rel
+  $bytes = [IO.File]::ReadAllBytes($p)
+  $out = New-Object byte[] $bytes.Length
+  $j = 0
+  for ($i = 0; $i -lt $bytes.Length; $i++) { if ($bytes[$i] -ne 13) { $out[$j] = $bytes[$i]; $j++ } }
+  if ($j -ne $bytes.Length) {
+    $trimmed = New-Object byte[] $j
+    [Array]::Copy($out, $trimmed, $j)
+    [IO.File]::WriteAllBytes($p, $trimmed)
+    Write-Host ("normalized CR: " + $rel) -ForegroundColor Yellow
+  }
+}
 # 2. 上传核心文件
 Send-File (Join-Path $repo 'ocspeed\speedswitch.sh') '/usr/libexec/openclash-helper/speedswitch.sh'
 Invoke-Router 'chmod 0755 /usr/libexec/openclash-helper/speedswitch.sh'
